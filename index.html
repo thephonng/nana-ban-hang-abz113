@@ -172,6 +172,19 @@ nav button[aria-current="page"] { color: var(--accent); border-top-color: var(--
 .seg .wide { grid-column: 1 / -1; }
 .mst .stat strong { font-size: 15px; font-size: clamp(11px, 3.7vw, 17px); }
 .mst .stat.main strong { font-size: 34px; }
+button.mrow { width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); color: inherit; font: inherit; cursor: pointer; padding: 10px 0 0; }
+button.mrow:first-of-type { border-top: 0; }
+.mrow .go { color: var(--accent); font-size: 12.5px; font-weight: 700; margin-top: 4px; display: block; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal .wd { text-align: center; font-size: 11px; color: var(--muted); font-weight: 700; padding: 2px 0; }
+.cal button, .cal .fut { min-height: 50px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 4px 1px; font: inherit; display: block; text-align: center; min-width: 0; }
+.cal .dn { display: block; font-size: 11px; color: var(--muted); }
+.cal .dv { display: block; font-size: 11px; font-weight: 800; margin-top: 2px; white-space: nowrap; }
+.cal button.has { background: var(--hi); border-color: var(--hi); }
+.cal button.has .dn, .cal button.has .dv { color: #1B1000; }
+.cal button.non .dv { color: var(--muted); font-weight: 600; }
+.cal .fut { opacity: .35; }
+.cal .blank { min-height: 1px; }
 .mcol { fill: var(--hi); }
 .mcol.cur { fill: var(--accent); }
 .mrow { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; }
@@ -406,7 +419,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
   var state = load();
   var cart = {}, cartNote = '', disc = { t: 'amt', v: 0 };
   var tab = 'sale', cat = 'nem';
-  var odR = 'today', ovR = 'today', best = 'q', mPre = '6', mFrom = '', mTo = '';
+  var odR = 'today', ovR = 'today', best = 'q', mPre = '6', mFrom = '', mTo = '', mSel = '', odS = '', odE = '', odBack = '';
   var viewDay = dk(new Date());
   var payM = 'cash', paid = 0, payTotal = 0, paySeq = 0, qrOpen = false;
   var ed = null, rcptId = null;
@@ -659,14 +672,16 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
 
   /* ---------- đơn hàng ---------- */
   function renderOrders() {
-    $('odSeg').innerHTML = segHtml(odR, 'data-od');
-    var r = rangeOf(odR), os = ordersIn(r.s, r.e).slice().reverse(), multi = r.s !== r.e;
-    $('odList').innerHTML = os.length ? os.map(function (o) {
+    var cust = odR === 'custom';
+    $('odSeg').innerHTML = segHtml(odR, 'data-od') + (cust && odBack ? '<button type="button" class="wide" data-mback="1">‹ Quay lại lịch tháng ' + parseInt(odBack.slice(5, 7), 10) + '/' + odBack.slice(0, 4) + '</button>' : '');
+    var r = cust ? { s: odS, e: odE } : rangeOf(odR), os = ordersIn(r.s, r.e).slice().reverse(), multi = r.s !== r.e;
+    var sumTxt = cust ? '<div class="row" style="justify-content:space-between"><b>' + (r.s === r.e ? 'Ngày ' + dl(r.s) : dl(r.s) + ' → ' + dl(r.e)) + '</b><strong class="num">' + money(os.reduce(function (a, o) { return a + o.total; }, 0)) + '</strong></div>' : '';
+    $('odList').innerHTML = sumTxt + (os.length ? os.map(function (o) {
       return '<div class="ord"><div class="oh"><span class="seq num">#' + o.seq + '</span><span class="meta num">' + (multi ? dl(o.day) + ' ' : '') + o.time + ' · <span class="pill">' + (o.method === 'bank' ? 'Chuyển khoản' : 'Tiền mặt') + '</span></span><strong class="num">' + money(o.total) + '</strong></div>' +
         '<div class="oi">' + o.lines.map(function (l) { return esc(l.name) + ' ×' + l.qty; }).join(', ') + '</div>' +
         (o.note ? '<div class="sm muted">Ghi chú: ' + esc(o.note) + '</div>' : '') +
         '<div class="row"><button type="button" class="btn ghost small" data-rcpt="' + o.id + '">Xem phiếu</button><button type="button" class="btn danger small" data-del="' + o.id + '">Xóa</button></div></div>';
-    }).join('') : '<div class="empty">Chưa có đơn nào trong khoảng này.</div>';
+    }).join('') : '<div class="empty">Chưa có đơn nào' + (cust && r.s === r.e ? ' trong ngày này — ngày này chưa được nhập.' : ' trong khoảng này.') + '</div>');
   }
 
   /* ---------- tổng quan ---------- */
@@ -745,7 +760,28 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     }
     return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Doanh thu theo tháng">' + g + bars + '</svg>';
   }
+
+  function monthDetail(key) {
+    var y = parseInt(key.slice(0, 4), 10), m = parseInt(key.slice(5, 7), 10), nd = new Date(y, m, 0).getDate();
+    var per = {}, tot = 0, cnt = 0, today = dk(new Date());
+    state.orders.forEach(function (o) { if (o.day.slice(0, 7) === key) { var z = per[o.day] = per[o.day] || { rev: 0, n: 0 }; z.rev += o.total; z.n++; tot += o.total; cnt++; } });
+    var lead = (new Date(y, m - 1, 1).getDay() + 6) % 7, cells = '', i, wd = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+    wd.forEach(function (w) { cells += '<div class="wd">' + w + '</div>'; });
+    for (i = 0; i < lead; i++) cells += '<div class="blank"></div>';
+    var withD = 0, miss = 0;
+    for (i = 1; i <= nd; i++) {
+      var k = key + '-' + pad(i), z = per[k];
+      if (k > today) { cells += '<div class="fut"><span class="dn">' + i + '</span><span class="dv">·</span></div>'; continue; }
+      if (z) { withD++; cells += '<button type="button" class="has" data-mday="' + k + '"><span class="dn">' + i + '</span><span class="dv num">' + sh(z.rev) + '</span></button>'; }
+      else { miss++; cells += '<button type="button" class="non" data-mday="' + k + '"><span class="dn">' + i + '</span><span class="dv">–</span></button>'; }
+    }
+    return '<button type="button" class="btn ghost" data-mlist="1">‹ Tất cả các tháng</button>' +
+      '<div class="stats mst"><div class="stat main"><small>Tháng ' + m + '/' + y + '</small><strong class="num">' + money(tot) + '</strong><div><span class="delta">' + cnt + ' đơn · ' + withD + ' ngày có đơn · ' + miss + ' ngày chưa có đơn</span></div></div></div>' +
+      '<div class="panel"><h2>Lịch bán hàng</h2><div class="muted sm">Ô màu = ngày có đơn (số là doanh thu). Ô gạch "–" = ngày chưa có đơn nào. Bấm vào một ngày để xem các đơn của ngày đó.</div><div class="cal">' + cells + '</div>' +
+      '<button type="button" class="btn" data-mall="' + key + '">Xem tất cả đơn của tháng ' + m + '/' + y + '</button></div>';
+  }
   function renderMonths() {
+    if (mSel) return monthDetail(mSel);
     var all = monthList(), list = all;
     if (all.length) {
       var lo = 0, hi = all.length - 1;
@@ -774,11 +810,11 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
       var prev = arr[i + 1], d = '';
       if (prev && prev.rev > 0) { var pc = Math.round((x.rev - prev.rev) / prev.rev * 100); d = ' · <span class="delta ' + (pc >= 0 ? 'up' : 'down') + '">' + (pc >= 0 ? '▲ ' : '▼ ') + Math.abs(pc) + '%</span>'; }
       var partial = x.key === curKey ? 'Đang diễn ra · ' : '';
-      return '<div class="mrow"><div class="mh"><b>Tháng ' + x.m + '/' + x.y + '</b><strong class="num">' + money(x.rev) + '</strong></div>' +
+      return '<button type="button" class="mrow" data-msel="' + x.key + '"><div class="mh"><b>Tháng ' + x.m + '/' + x.y + '</b><strong class="num">' + money(x.rev) + '</strong></div>' +
         '<div class="ms num">' + partial + x.n + ' đơn · ' + x.items + ' món · ' + x.nd + ' ngày bán' + d + '</div>' +
         '<div class="ms num">Tiền mặt ' + money(x.cash) + ' · Chuyển khoản ' + money(x.bank) + '</div>' +
         '<div class="ms num">Chi ' + money(x.chi) + ' · Doanh thu − chi ' + money(x.rev - x.chi) + '</div>' +
-        '<div class="track"><div class="fill" style="width:' + (x.rev ? Math.max(3, Math.round(x.rev / mx * 100)) : 0) + '%"></div></div></div>';
+        '<div class="track"><div class="fill" style="width:' + (x.rev ? Math.max(3, Math.round(x.rev / mx * 100)) : 0) + '%"></div></div><span class="go">Xem từng ngày ›</span></button>';
     }).join('');
     var tn = list.reduce(function (a, x) { return a + x.n; }, 0);
     return pick + '<div class="stats mst"><div class="stat main"><small>Tổng doanh thu</small><strong class="num">' + money(tot) + '</strong><div><span class="delta">T' + list[0].m + '/' + list[0].y + (list.length > 1 ? ' → T' + cur.m + '/' + cur.y : '') + ' · ' + act.length + ' tháng có bán hàng</span></div></div>' +
@@ -915,7 +951,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
   document.addEventListener('click', function (e) {
     if (e.target.id === 'sheet') return closeSheet();
     var el = e.target.closest('button'); if (!el) return; var d = el.dataset;
-    if (d.tab) return setTab(d.tab);
+    if (d.tab) { if (d.tab === 'orders' && odR === 'custom') odR = 'today'; return setTab(d.tab); }
     if (d.cat) { cat = d.cat; return renderSale(); }
     if (d.add != null) { cart[d.add] = (cart[d.add] || 0) + 1; return renderSale(); }
     if (d.inc != null && !el.closest('.rrow')) { cart[d.inc] = (cart[d.inc] || 0) + 1; return renderSale(); }
@@ -928,8 +964,13 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     if (d.quick) { paid = Number(d.quick); var pi = $('paidIn'); if (pi) pi.value = paid; return updateChange(); }
     if (el.hasAttribute('data-confirm')) return confirmPay();
     if (d.od) { odR = d.od; return renderOrders(); }
+    if (d.msel) { mSel = d.msel; renderOver(); return window.scrollTo(0, 0); }
+    if (d.mlist) { mSel = ''; renderOver(); return window.scrollTo(0, 0); }
+    if (d.mday) { odR = 'custom'; odS = odE = d.mday; odBack = d.mday.slice(0, 7); return setTab('orders'); }
+    if (d.mall) { odR = 'custom'; odS = d.mall + '-01'; odE = d.mall + '-' + pad(new Date(parseInt(d.mall.slice(0, 4), 10), parseInt(d.mall.slice(5, 7), 10), 0).getDate()); odBack = d.mall; return setTab('orders'); }
+    if (d.mback) { ovR = 'months'; mSel = odBack; return setTab('over'); }
     if (d.mpre) { mPre = d.mpre; return renderOver(); }
-    if (d.ov) { ovR = d.ov; return renderOver(); }
+    if (d.ov) { ovR = d.ov; if (d.ov === 'months') mSel = ''; return renderOver(); }
     if (d.best) { best = d.best; return renderOver(); }
     if (d.rcpt) {
       var o = state.orders.find(function (x) { return String(x.id) === d.rcpt; }); if (!o) return; rcptId = o.id;
