@@ -406,7 +406,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
   var state = load();
   var cart = {}, cartNote = '', disc = { t: 'amt', v: 0 };
   var tab = 'sale', cat = 'nem';
-  var odR = 'today', ovR = 'today', best = 'q';
+  var odR = 'today', ovR = 'today', best = 'q', mPre = '6', mFrom = '', mTo = '';
   var viewDay = dk(new Date());
   var payM = 'cash', paid = 0, payTotal = 0, paySeq = 0, qrOpen = false;
   var ed = null, rcptId = null;
@@ -732,39 +732,59 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     return a;
   }
   function monthChart(list) {
-    var L = list.slice(-12), W = 360, H = 176, Lm = 40, Rm = 10, T = 22, B = 26, iw = W - Lm - Rm, ih = H - T - B, n = L.length;
+    var L = list.slice(-24), W = 360, H = 176, Lm = 40, Rm = 10, T = 22, B = 26, iw = W - Lm - Rm, ih = H - T - B, n = L.length;
     var mx = Math.max.apply(null, L.map(function (x) { return x.rev; })), max = niceMax(mx);
     var slot = iw / n, bw = Math.min(30, slot * 0.62), g = '', i;
     [0, 0.5, 1].forEach(function (f) { var y = T + ih - f * ih; g += '<line x1="' + Lm + '" x2="' + (W - Rm) + '" y1="' + y + '" y2="' + y + '" stroke="var(--line)" stroke-width="1"/><text x="' + (Lm - 5) + '" y="' + (y + 3) + '" text-anchor="end">' + (f === 0 ? '0' : sh(max * f)) + '</text>'; });
-    var cur = list[list.length - 1].key, bars = '';
+    var nowD = new Date(), cur = nowD.getFullYear() + '-' + pad(nowD.getMonth() + 1), bars = '', lstep = n > 12 ? 2 : 1;
     for (i = 0; i < n; i++) {
       var x = L[i], cx = Lm + slot * i + slot / 2, h = max ? x.rev / max * ih : 0;
       bars += '<rect class="mcol' + (x.key === cur ? ' cur' : '') + '" x="' + (cx - bw / 2).toFixed(1) + '" y="' + (T + ih - h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(h, x.rev ? 2 : 0).toFixed(1) + '" rx="3"/>';
       if (x.rev && n <= 8) bars += '<text class="pk" x="' + cx.toFixed(1) + '" y="' + (T + ih - h - 5).toFixed(1) + '" text-anchor="middle">' + sh(x.rev) + '</text>';
-      bars += '<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + pad(x.m) + (n <= 6 || x.m === 1 ? '/' + String(x.y).slice(2) : '') + '</text>';
+      if (i % lstep === 0) bars += '<text x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + pad(x.m) + (n <= 6 || x.m === 1 || i === 0 ? '/' + String(x.y).slice(2) : '') + '</text>';
     }
     return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Doanh thu theo tháng">' + g + bars + '</svg>';
   }
   function renderMonths() {
-    var list = monthList();
-    if (!list.length) return '<div class="panel"><div class="empty">Chưa có đơn nào để thống kê theo tháng.</div></div>';
+    var all = monthList(), list = all;
+    if (all.length) {
+      var lo = 0, hi = all.length - 1;
+      if (mPre === 'all') { lo = 0; }
+      else if (mPre === 'custom') {
+        var a = mFrom || all[0].key, b = mTo || all[hi].key; if (a > b) { var tmp = a; a = b; b = tmp; }
+        lo = 0; hi = all.length - 1;
+        all.forEach(function (x, i) { if (x.key <= a) lo = i; });
+        for (var j = all.length - 1; j >= 0; j--) if (all[j].key <= b) { hi = j; break; }
+        if (hi < lo) hi = lo;
+      } else lo = Math.max(0, all.length - parseInt(mPre, 10));
+      list = all.slice(lo, hi + 1);
+    }
+    var pick = '';
+    if (all.length) {
+      var opt = function (sel) { return all.map(function (x) { return '<option value="' + x.key + '"' + (x.key === sel ? ' selected' : '') + '>Tháng ' + x.m + '/' + x.y + '</option>'; }).join(''); };
+      pick = '<div class="panel"><h2>Chọn thời điểm</h2><div class="chips" style="flex-wrap:wrap">' +
+        [['3', '3 tháng'], ['6', '6 tháng'], ['12', '12 tháng'], ['all', 'Tất cả']].map(function (c) { return '<button type="button" class="chip" data-mpre="' + c[0] + '" aria-pressed="' + (mPre === c[0]) + '">' + c[1] + '</button>'; }).join('') +
+        '</div><div class="g2"><div><label class="lb" for="mFrom">Từ tháng</label><select id="mFrom">' + opt(list[0].key) + '</select></div><div><label class="lb" for="mTo">Đến tháng</label><select id="mTo">' + opt(list[list.length - 1].key) + '</select></div></div></div>';
+    }
+    if (!all.length) return '<div class="panel"><div class="empty">Chưa có đơn nào để thống kê theo tháng.</div></div>';
     var tot = list.reduce(function (a, x) { return a + x.rev; }, 0), act = list.filter(function (x) { return x.rev > 0; });
     var best = act.slice().sort(function (a, b) { return b.rev - a.rev; })[0];
-    var cur = list[list.length - 1], mx = Math.max.apply(null, list.map(function (x) { return x.rev; })) || 1;
+    var nw = new Date(), curKey = nw.getFullYear() + '-' + pad(nw.getMonth() + 1), cur = list[list.length - 1], mx = Math.max.apply(null, list.map(function (x) { return x.rev; })) || 1;
     var rows = list.slice().reverse().map(function (x, i, arr) {
       var prev = arr[i + 1], d = '';
       if (prev && prev.rev > 0) { var pc = Math.round((x.rev - prev.rev) / prev.rev * 100); d = ' · <span class="delta ' + (pc >= 0 ? 'up' : 'down') + '">' + (pc >= 0 ? '▲ ' : '▼ ') + Math.abs(pc) + '%</span>'; }
-      var partial = x.key === cur.key ? 'Đang diễn ra · ' : '';
+      var partial = x.key === curKey ? 'Đang diễn ra · ' : '';
       return '<div class="mrow"><div class="mh"><b>Tháng ' + x.m + '/' + x.y + '</b><strong class="num">' + money(x.rev) + '</strong></div>' +
         '<div class="ms num">' + partial + x.n + ' đơn · ' + x.items + ' món · ' + x.nd + ' ngày bán' + d + '</div>' +
         '<div class="ms num">Tiền mặt ' + money(x.cash) + ' · Chuyển khoản ' + money(x.bank) + '</div>' +
         '<div class="ms num">Chi ' + money(x.chi) + ' · Doanh thu − chi ' + money(x.rev - x.chi) + '</div>' +
         '<div class="track"><div class="fill" style="width:' + (x.rev ? Math.max(3, Math.round(x.rev / mx * 100)) : 0) + '%"></div></div></div>';
     }).join('');
-    return '<div class="stats mst"><div class="stat main"><small>Tổng doanh thu</small><strong class="num">' + money(tot) + '</strong><div><span class="delta">' + act.length + ' tháng có bán hàng</span></div></div>' +
+    var tn = list.reduce(function (a, x) { return a + x.n; }, 0);
+    return pick + '<div class="stats mst"><div class="stat main"><small>Tổng doanh thu</small><strong class="num">' + money(tot) + '</strong><div><span class="delta">T' + list[0].m + '/' + list[0].y + (list.length > 1 ? ' → T' + cur.m + '/' + cur.y : '') + ' · ' + act.length + ' tháng có bán hàng</span></div></div>' +
       '<div class="stat"><small>Cao nhất</small><strong class="num">' + (best ? money(best.rev) : '0đ') + '</strong>' + (best ? '<div class="sm muted">T' + best.m + '/' + best.y + '</div>' : '') + '</div>' +
       '<div class="stat"><small>TB/tháng</small><strong class="num">' + money(act.length ? tot / act.length : 0) + '</strong></div>' +
-      '<div class="stat"><small>T.này</small><strong class="num">' + money(cur.rev) + '</strong></div></div>' +
+      '<div class="stat"><small>Số đơn</small><strong class="num">' + tn + '</strong></div></div>' +
       '<div class="panel"><h2>Doanh thu theo tháng</h2>' + monthChart(list) + '</div>' +
       '<div class="panel"><h2>Chi tiết từng tháng</h2>' + rows + '</div>';
   }
@@ -908,6 +928,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     if (d.quick) { paid = Number(d.quick); var pi = $('paidIn'); if (pi) pi.value = paid; return updateChange(); }
     if (el.hasAttribute('data-confirm')) return confirmPay();
     if (d.od) { odR = d.od; return renderOrders(); }
+    if (d.mpre) { mPre = d.mpre; return renderOver(); }
     if (d.ov) { ovR = d.ov; return renderOver(); }
     if (d.best) { best = d.best; return renderOver(); }
     if (d.rcpt) {
@@ -985,6 +1006,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     if (id === 'cartNote') { cartNote = t.value; return; }
     if (id === 'discT') { disc.t = t.value; return updateDock(); }
     if (id === 'discV') { disc.v = Number(t.value) || 0; return updateDock(); }
+    if (id === 'mFrom' || id === 'mTo') { var fe = document.getElementById('mFrom'), te = document.getElementById('mTo'); mFrom = fe.value; mTo = te.value; mPre = 'custom'; return renderOver(); }
     if (id === 'ldDay') { if (t.value) { viewDay = t.value; renderLedger(); } return; }
     if (id === 'ldOpen') { dayInfo(viewDay).open = t.value; save(); return updateLedgerCalc(); }
     if (id === 'ldCount') { dayInfo(viewDay).count = t.value; save(); return updateLedgerCalc(); }
