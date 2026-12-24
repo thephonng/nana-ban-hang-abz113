@@ -272,13 +272,43 @@ button.mrow:first-of-type { border-top: 0; }
   .chips > * + * { margin-left: 6px; }
   .stepper > * + * { margin-left: 4px; }
 }
+/* đăng nhập + phân quyền */
+.gate { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
+.gate .panel { width: 100%; max-width: 360px; margin: auto; gap: 12px; }
+.gate h3 { text-align: center; }
+.gate form, .gate #gateForms { display: flex; flex-direction: column; gap: 10px; }
+.gate input { font-family: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
+.gate #gateMsg { margin: 0; text-align: center; color: var(--muted); min-height: 1.4em; }
+.top .acct { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.top #logoutBtn { background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 8px; padding: 4px 9px; font-size: 12px; font-weight: 600; }
+body.staff .today, body.staff nav { display: none; }
+body.staff .cartbar { border-bottom: 0; }
 </style>
+
+<div class="gate" id="gate">
+  <div class="panel">
+    <h3>Nà Ná Na</h3>
+    <p id="gateMsg">Đang tải…</p>
+    <div id="gateForms" hidden>
+      <form id="staffForm">
+        <label class="lb" for="staffPw">Nhân viên: mật khẩu quán</label>
+        <input type="password" id="staffPw" autocomplete="current-password">
+        <button class="btn" type="submit">Vào bán hàng</button>
+      </form>
+      <button class="btn ghost" id="googleBtn" type="button">Chủ quán: đăng nhập Google</button>
+    </div>
+    <button class="btn" id="retryBtn" type="button" hidden>Tải lại</button>
+  </div>
+</div>
 
 <div class="wrap">
   <header class="top">
     <img class="logo" id="logo" alt="Nà Ná Na">
-    <div class="tt"><h1>Nà Ná Na</h1><p id="dateLabel"></p></div>
-    <div class="today"><small>Doanh thu hôm nay</small><strong class="num" id="todayRev">0đ</strong></div>
+    <div class="tt"><h1>Nà Ná Na</h1><p id="dateLabel"></p><p id="syncState" aria-live="polite"></p></div>
+    <div class="acct">
+      <div class="today"><small>Doanh thu hôm nay</small><strong class="num" id="todayRev">0đ</strong></div>
+      <button type="button" id="logoutBtn">Đăng xuất</button>
+    </div>
   </header>
 
   <section id="v-sale" class="sale">
@@ -349,7 +379,8 @@ function vqrBuild(base,amount,info){
 if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,vqrParse:vqrParse};
 
 
-  var KEY = 'nanana-pos-v2';
+  var KEY = 'nanana-pos-v2'; /* dữ liệu bản cũ, chỉ đọc lại thực đơn */
+  var MENU_KEY = 'nanana-pos-menu', SEQ_KEY = 'nanana-pos-seq';
   var CATS = [['nem', 'Nem'], ['mi', 'Mỳ trộn'], ['xien', 'Xiên'], ['nuoc', 'Nước'], ['combo', 'Combo']];
   var ICONS = {
     sale: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',
@@ -416,6 +447,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
   }
 
   /* ---------- trạng thái ---------- */
+  var role = null; /* 'owner' | 'staff' | null, do sync.js đặt */
   var state = load();
   var cart = {}, cartNote = '', disc = { t: 'amt', v: 0 };
   var tab = 'sale', cat = 'nem';
@@ -424,20 +456,18 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
   var payM = 'cash', paid = 0, payTotal = 0, paySeq = 0, qrOpen = false;
   var ed = null, rcptId = null;
 
+  /* Đơn hàng, sổ ngày nằm trên Firebase. Máy chỉ giữ lại thực đơn để mở nhanh. */
   function load() {
-    try {
-      var raw = localStorage.getItem(KEY);
-      if (raw) {
-        var s = JSON.parse(raw);
-        if (s && Array.isArray(s.menu) && Array.isArray(s.ings) && Array.isArray(s.orders)) {
-          s.chi = s.chi || []; s.hao = s.hao || []; s.days = s.days || {}; return s;
-        }
-      }
-    } catch (e) {}
     var d = defaults();
+    try {
+      var s = JSON.parse(localStorage.getItem(MENU_KEY) || localStorage.getItem(KEY));
+      if (s && Array.isArray(s.menu) && Array.isArray(s.ings)) d = s;
+    } catch (e) {}
     return { menu: d.menu, ings: d.ings, orders: [], chi: [], hao: [], days: {} };
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function save() { try { localStorage.setItem(MENU_KEY, JSON.stringify({ menu: state.menu, ings: state.ings })); } catch (e) {} }
+  function saveMenu() { save(); if (window.cloud) window.cloud.saveMenu(); }
+  function newId() { return Date.now() * 1000 + Math.floor(Math.random() * 1000); }
 
   /* ---------- tiện ích ---------- */
   function $(id) { return document.getElementById(id); }
@@ -539,7 +569,11 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
   function cartLines() { return Object.keys(cart).filter(function (k) { return cart[k] > 0; }).map(lineFor).filter(Boolean); }
   function subtotal() { return cartLines().reduce(function (s, l) { return s + l.price * l.qty; }, 0); }
   function discAmt(sub) { var v = Number(disc.v) || 0; var d = disc.t === 'pct' ? Math.round(sub * Math.min(v, 100) / 100) : v; return Math.max(0, Math.min(sub, Math.round(d))); }
-  function nextSeq(day) { var m = 0; state.orders.forEach(function (o) { if (o.day === day && o.seq > m) m = o.seq; }); return m + 1; }
+  /* Nhân viên không đọc được đơn nên máy tự nhớ số đơn cuối trong ngày. */
+  function lastSeq(day) { try { var x = JSON.parse(localStorage.getItem(SEQ_KEY)); if (x && x.day === day) return Number(x.n) || 0; } catch (e) {} return 0; }
+  function setSeq(day, n) { try { localStorage.setItem(SEQ_KEY, JSON.stringify({ day: day, n: n })); } catch (e) {} }
+  function maxSeq(day) { var m = 0; state.orders.forEach(function (o) { if (o.day === day && o.seq > m) m = o.seq; }); return m; }
+  function nextSeq(day) { return (role === 'owner' ? maxSeq(day) : lastSeq(day)) + 1; }
 
   /* ---------- hiển thị: thanh trên + điều hướng ---------- */
   function renderHeader() {
@@ -652,10 +686,13 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     var d = discAmt(sub), total = sub - d, bank = payM === 'bank';
     if (!bank && paid < total) return;
     var now = new Date(), day = dk(now);
-    var o = { id: now.getTime(), day: day, time: pad(now.getHours()) + ':' + pad(now.getMinutes()), seq: nextSeq(day),
+    var o = { id: newId(), day: day, time: pad(now.getHours()) + ':' + pad(now.getMinutes()), seq: nextSeq(day),
       lines: lines.map(function (l) { return { id: l.id, name: l.name, price: l.price, qty: l.qty }; }),
       sub: sub, disc: d, total: total, method: bank ? 'bank' : 'cash', paid: bank ? total : paid, change: bank ? 0 : paid - total, note: cartNote.trim() };
-    state.orders.push(o); save();
+    if (!window.cloud) return toast('Chưa đăng nhập');
+    setSeq(day, o.seq);
+    if (role === 'owner') state.orders.push(o);
+    window.cloud.addOrder(o);
     cart = {}; cartNote = ''; disc = { t: 'amt', v: 0 }; closeSheet(); renderSale(); renderHeader();
     toast('Đã lưu đơn #' + o.seq + (bank ? '' : ' · thối ' + money(o.change)));
   }
@@ -891,7 +928,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     h += '<div class="panel"><h2>Nguyên liệu cần thống kê</h2>' + state.ings.map(function (g) {
       return '<button type="button" class="mrowi" data-gi="' + g.id + '" style="grid-template-columns:minmax(0,1fr) auto"><span class="mn">' + esc(g.name) + '</span><span class="sm muted">' + esc(g.unit) + (g.pack ? ' · ' + g.size + ' ' + esc(g.unit) + '/' + esc(g.pack) : '') + '</span></button>';
     }).join('') + '<button type="button" class="btn" data-newing>Thêm nguyên liệu</button></div>';
-    h += '<div class="panel"><h2>Dữ liệu</h2><div class="sm muted">Đơn hàng lưu ngay trên thiết bị này, không tự đồng bộ sang máy khác. Hãy sao lưu thường xuyên.</div>' +
+    h += '<div class="panel"><h2>Dữ liệu</h2><div class="sm muted">Dữ liệu được đồng bộ lên Firebase, máy nào đăng nhập chủ quán đều thấy. Thỉnh thoảng vẫn nên tải một bản sao lưu.</div>' +
       '<div class="row"><button type="button" class="btn ghost" data-bk-copy>Sao chép bản sao lưu</button><button type="button" class="btn ghost" data-bk-dl>Tải file sao lưu</button><button type="button" class="btn ghost" data-csv>Sao chép CSV đơn hàng</button></div>' +
       '<div><label class="lb" for="bkIn">Khôi phục: dán bản sao lưu vào đây</label><textarea id="bkIn" placeholder="Dán nội dung bản sao lưu"></textarea></div>' +
       '<div class="row"><button type="button" class="btn ghost" data-bk-restore>Khôi phục</button><button type="button" class="btn danger" data-reset-menu>Về thực đơn mẫu</button></div></div>';
@@ -936,6 +973,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
 
   /* ---------- điều hướng ---------- */
   function setTab(t) {
+    if (role !== 'owner') t = 'sale';
     tab = t;
     ['sale', 'orders', 'over', 'ledger', 'menu'].forEach(function (k) { $('v-' + k).hidden = k !== t; });
     renderNav();
@@ -977,19 +1015,19 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
       return openSheet('<div class="sh-head"><h3>Phiếu đơn #' + o.seq + '</h3><button type="button" class="x" data-close aria-label="Đóng">×</button></div><div class="rcpt">' + esc(receiptText(o)) + '</div><button type="button" class="btn" data-copyrcpt>Sao chép phiếu</button>');
     }
     if (el.hasAttribute('data-copyrcpt')) { var oo = state.orders.find(function (x) { return x.id === rcptId; }); if (oo) copyText(receiptText(oo), 'Đã sao chép phiếu'); return; }
-    if (d.del) return armDelete(el, function () { state.orders = state.orders.filter(function (x) { return String(x.id) !== d.del; }); save(); renderOrders(); renderHeader(); toast('Đã xóa đơn'); });
+    if (d.del) return armDelete(el, function () { state.orders = state.orders.filter(function (x) { return String(x.id) !== d.del; }); window.cloud.del('orders', d.del); renderOrders(); renderHeader(); toast('Đã xóa đơn'); });
     if (d.chip) { $('chLabel').value = d.chip; return; }
     if (el.hasAttribute('data-addchi')) {
       var lb = $('chLabel').value.trim(), am = Number($('chAmt').value) || 0;
       if (!lb || am <= 0) return toast('Nhập khoản chi và số tiền');
-      state.chi.push({ id: Date.now(), day: viewDay, label: lb, amt: am, src: $('chSrc').value }); save(); return renderLedger();
+      var ce = { id: newId(), day: viewDay, label: lb, amt: am, src: $('chSrc').value }; state.chi.push(ce); window.cloud.put('chi', ce.id, ce); return renderLedger();
     }
-    if (d.delchi) return armDelete(el, function () { state.chi = state.chi.filter(function (x) { return String(x.id) !== d.delchi; }); save(); renderLedger(); });
+    if (d.delchi) return armDelete(el, function () { state.chi = state.chi.filter(function (x) { return String(x.id) !== d.delchi; }); window.cloud.del('chi', d.delchi); renderLedger(); });
     if (el.hasAttribute('data-addhao')) {
       var q = Number($('hwQty').value) || 0; if (q <= 0) return toast('Nhập số lượng hao hụt');
-      state.hao.push({ id: Date.now(), day: viewDay, i: $('hwIng').value, q: q, why: $('hwWhy').value }); save(); return renderLedger();
+      var he = { id: newId(), day: viewDay, i: $('hwIng').value, q: q, why: $('hwWhy').value }; state.hao.push(he); window.cloud.put('hao', he.id, he); return renderLedger();
     }
-    if (d.delhao) return armDelete(el, function () { state.hao = state.hao.filter(function (x) { return String(x.id) !== d.delhao; }); save(); renderLedger(); });
+    if (d.delhao) return armDelete(el, function () { state.hao = state.hao.filter(function (x) { return String(x.id) !== d.delhao; }); window.cloud.del('hao', d.delhao); renderLedger(); });
     if (d.mi) { var it = itemById(d.mi); if (it) openItemEditor(it, false); return; }
     if (el.hasAttribute('data-newitem')) return openItemEditor({ id: 'm' + Date.now(), cat: cat, name: '', price: 0, raw: null, unit: '', img: '', desc: '', rec: [], inc: [] }, true);
     if (d.gi) { var g = ingById(d.gi); if (g) openIngEditor(g, false); return; }
@@ -1004,25 +1042,25 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
       x.rec = x.rec.filter(function (r) { return r.i && r.q > 0; }); x.inc = x.inc.filter(function (r) { return r.m && r.q > 0; });
       var ix = state.menu.findIndex(function (m) { return m.id === x.id; });
       if (ix >= 0) state.menu[ix] = x; else state.menu.push(x);
-      save(); closeSheet(); renderMenu(); return toast('Đã lưu món');
+      saveMenu(); closeSheet(); renderMenu(); return toast('Đã lưu món');
     }
     if (el.hasAttribute('data-eddel') && ed) return armDelete(el, function () {
       var id = ed.o.id; state.menu = state.menu.filter(function (m) { return m.id !== id; });
       state.menu.forEach(function (m) { m.inc = m.inc.filter(function (c) { return c.m !== id; }); });
       Object.keys(cart).forEach(function (k) { if (k.split('|')[0] === id) delete cart[k]; });
-      save(); closeSheet(); renderMenu(); toast('Đã xóa món');
+      saveMenu(); closeSheet(); renderMenu(); toast('Đã xóa món');
     });
     if (el.hasAttribute('data-egsave') && ed) {
       var y = ed.o; if (!y.name.trim()) return toast('Nhập tên nguyên liệu');
       y.name = y.name.trim(); y.size = Number(y.size) || 0; if (!y.pack || !y.size) { delete y.pack; delete y.size; }
       var iy = state.ings.findIndex(function (z) { return z.id === y.id; });
       if (iy >= 0) state.ings[iy] = y; else state.ings.push(y);
-      save(); closeSheet(); renderMenu(); return toast('Đã lưu nguyên liệu');
+      saveMenu(); closeSheet(); renderMenu(); return toast('Đã lưu nguyên liệu');
     }
     if (el.hasAttribute('data-egdel') && ed) return armDelete(el, function () {
       var gid = ed.o.id; state.ings = state.ings.filter(function (z) { return z.id !== gid; });
       state.menu.forEach(function (m) { m.rec = m.rec.filter(function (r) { return r.i !== gid; }); });
-      save(); closeSheet(); renderMenu(); toast('Đã xóa nguyên liệu');
+      saveMenu(); closeSheet(); renderMenu(); toast('Đã xóa nguyên liệu');
     });
     if (el.hasAttribute('data-bk-copy')) return copyText(JSON.stringify(state), 'Đã sao chép bản sao lưu. Dán vào ghi chú hoặc Zalo để giữ.');
     if (el.hasAttribute('data-bk-dl')) { download('nana-pos-backup-' + dk(new Date()) + '.json', JSON.stringify(state), 'application/json'); return toast('Nếu không thấy file tải về, hãy dùng nút Sao chép'); }
@@ -1035,10 +1073,10 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
       try {
         var s = JSON.parse($('bkIn').value);
         if (!s || !Array.isArray(s.menu) || !Array.isArray(s.ings) || !Array.isArray(s.orders)) throw 0;
-        s.chi = s.chi || []; s.hao = s.hao || []; s.days = s.days || {}; state = s; save(); renderMenu(); renderHeader(); return toast('Đã khôi phục dữ liệu');
+        state.menu = s.menu; state.ings = s.ings; save(); window.cloud.importAll(s); renderMenu(); return toast('Đang đưa bản sao lưu lên hệ thống');
       } catch (x2) { return toast('Bản sao lưu không hợp lệ'); }
     }
-    if (el.hasAttribute('data-reset-menu')) return armDelete(el, function () { var df = defaults(); state.menu = df.menu; state.ings = df.ings; save(); renderMenu(); toast('Đã về thực đơn mẫu, đơn hàng giữ nguyên'); });
+    if (el.hasAttribute('data-reset-menu')) return armDelete(el, function () { var df = defaults(); state.menu = df.menu; state.ings = df.ings; saveMenu(); renderMenu(); toast('Đã về thực đơn mẫu, đơn hàng giữ nguyên'); });
   });
 
   function onField(e) {
@@ -1049,8 +1087,8 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     if (id === 'discV') { disc.v = Number(t.value) || 0; return updateDock(); }
     if (id === 'mFrom' || id === 'mTo') { var fe = document.getElementById('mFrom'), te = document.getElementById('mTo'); mFrom = fe.value; mTo = te.value; mPre = 'custom'; return renderOver(); }
     if (id === 'ldDay') { if (t.value) { viewDay = t.value; renderLedger(); } return; }
-    if (id === 'ldOpen') { dayInfo(viewDay).open = t.value; save(); return updateLedgerCalc(); }
-    if (id === 'ldCount') { dayInfo(viewDay).count = t.value; save(); return updateLedgerCalc(); }
+    if (id === 'ldOpen') { dayInfo(viewDay).open = t.value; return updateLedgerCalc(); }
+    if (id === 'ldCount') { dayInfo(viewDay).count = t.value; return updateLedgerCalc(); }
     if (!ed) return;
     var d = t.dataset;
     if (d.f) { ed.o[d.f] = t.value; return; }
@@ -1059,7 +1097,11 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     if (d.inc && t.tagName !== 'BUTTON') { var c = ed.o.inc[Number(d.idx)]; if (c) { if (d.inc === 'q') c.q = Number(t.value) || 0; else c.m = t.value; } }
   }
   document.addEventListener('input', onField);
-  document.addEventListener('change', function (e) { if (e.target.tagName === 'SELECT' || e.target.type === 'date') onField(e); });
+  document.addEventListener('change', function (e) {
+    if (e.target.tagName === 'SELECT' || e.target.type === 'date') onField(e);
+    /* lưu tiền đầu ngày / tiền đếm khi nhập xong, không lưu từng phím */
+    if ((e.target.id === 'ldOpen' || e.target.id === 'ldCount') && window.cloud) window.cloud.put('days', viewDay, { open: $('ldOpen').value, count: $('ldCount').value });
+  });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('sheet').hidden) closeSheet(); });
 
   /* ---------- thư viện QR (tải từ CDN, nếu lỗi thì dùng mã QR tĩnh) ---------- */
@@ -1074,9 +1116,42 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     next();
   })();
 
+  /* ---------- cầu nối với sync.js ---------- */
+  var stale = false;
+  function typing() { var a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.closest('.wrap'); }
+  /* vẽ lại màn đang xem khi có dữ liệu mới; đang gõ dở thì đợi gõ xong */
+  function refresh() {
+    renderHeader();
+    if (typing()) { stale = true; return; }
+    stale = false;
+    if (tab === 'sale') renderSale(); else if (tab === 'orders') renderOrders(); else if (tab === 'over') renderOver(); else if (tab === 'ledger') renderLedger(); else renderMenu();
+  }
+  document.addEventListener('focusout', function () { setTimeout(function () { if (stale) refresh(); }, 300); });
+  window.POS = {
+    state: function () { return state; },
+    setRole: function (r) {
+      role = r;
+      document.body.classList.toggle('staff', r === 'staff');
+      state.orders = []; state.chi = []; state.hao = []; state.days = {};
+      cart = {}; cartNote = ''; disc = { t: 'amt', v: 0 };
+      closeSheet(); renderHeader(); setTab('sale');
+    },
+    apply: function (kind, value) {
+      state[kind] = value;
+      if (kind === 'orders') { var day = dk(new Date()); setSeq(day, maxSeq(day)); }
+      refresh();
+    },
+    applyMenu: function (menu, ings) {
+      menu.forEach(function (m) { m.rec = m.rec || []; m.inc = m.inc || []; });
+      if (JSON.stringify([menu, ings]) === JSON.stringify([state.menu, state.ings])) return;
+      state.menu = menu; state.ings = ings; save(); refresh();
+    }
+  };
+
   $('logo').src = IMG.logo || '';
   $('dateLabel').textContent = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
   renderHeader(); setTab('sale');
 })();
   if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }
 </script>
+<script type="module" src="sync.js"></script>
