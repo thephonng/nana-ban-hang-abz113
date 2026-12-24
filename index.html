@@ -914,6 +914,36 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
   }
 
   /* ---------- thực đơn ---------- */
+
+  /* ---------- dữ liệu cũ còn nằm trên máy (bản trước khi có Firebase) ---------- */
+  var MIG_KEY = 'nanana-pos-migrated';
+  function oldLocal() {
+    try {
+      var o = JSON.parse(localStorage.getItem(KEY));
+      if (!o || !Array.isArray(o.orders)) return null;
+      var num = function (v) { var x = Number(v); return isFinite(x) ? x : 0; }, str = function (v) { return v == null ? '' : String(v); }, okd = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v); };
+      var orders = o.orders.filter(function (x) { return x && x.id && okd(x.day) && Array.isArray(x.lines); }).map(function (x) {
+        return { id: num(x.id), day: x.day, time: /^\d{2}:\d{2}$/.test(x.time) ? x.time : '00:00', seq: num(x.seq),
+          lines: x.lines.map(function (l) { return { id: str(l && l.id), name: str(l && l.name), price: num(l && l.price), qty: num(l && l.qty) }; }),
+          sub: num(x.sub), disc: num(x.disc), total: num(x.total), method: x.method === 'bank' ? 'bank' : 'cash', paid: num(x.paid), change: num(x.change), note: str(x.note) };
+      });
+      var chi = (o.chi || []).filter(function (c) { return c && c.id && okd(c.day); }).map(function (c) { return { id: num(c.id), day: c.day, label: str(c.label), amt: num(c.amt), src: c.src === 'bank' ? 'bank' : 'cash' }; });
+      var hao = (o.hao || []).filter(function (h) { return h && h.id && okd(h.day); }).map(function (h) { return { id: num(h.id), day: h.day, i: str(h.i), q: num(h.q), why: str(h.why) }; });
+      var days = {};
+      Object.keys(o.days || {}).forEach(function (k) { var d = o.days[k]; if (okd(k) && d && (str(d.open) !== '' || str(d.count) !== '')) days[k] = { open: str(d.open), count: str(d.count) }; });
+      if (!orders.length && !chi.length && !hao.length && !Object.keys(days).length) return null;
+      orders.sort(function (a, b) { return a.id - b.id; });
+      return { orders: orders, chi: chi, hao: hao, days: days };
+    } catch (e) { return null; }
+  }
+  function migPanel() {
+    var o = oldLocal(); if (!o) return '';
+    var first = o.orders.length ? o.orders[0].day : '', last = o.orders.length ? o.orders[o.orders.length - 1].day : '', tot = o.orders.reduce(function (a, x) { return a + x.total; }, 0), done = '';
+    try { done = localStorage.getItem(MIG_KEY) || ''; } catch (e) {}
+    return '<div class="panel"><h2>Dữ liệu cũ trên máy này</h2><div class="sm">Tìm thấy <b>' + o.orders.length + ' đơn</b>' + (first ? ' (từ ' + dl(first) + ' đến ' + dl(last) + ', tổng ' + money(tot) + ')' : '') + ', ' + o.chi.length + ' khoản chi, ' + o.hao.length + ' dòng hao hụt, ' + Object.keys(o.days).length + ' ngày có tiền đầu ngày/đếm tiền.</div>' +
+      '<div class="sm muted">Đây là dữ liệu bản cũ lưu trên điện thoại này, chưa chắc đã có trên Firebase. Bấm nút dưới để đưa lên hệ thống (chỉ thêm hoặc ghi đè đúng các đơn đó, không xóa gì, bấm nhiều lần cũng không bị trùng).' + (done ? ' Đã đưa lên lúc ' + esc(done) + '.' : '') + '</div>' +
+      '<button type="button" class="btn" data-migrate>' + (done ? 'Đưa lên lần nữa' : 'Đưa dữ liệu cũ lên hệ thống') + '</button></div>';
+  }
   function renderMenu() {
     var h = '<div class="panel"><h2>Món bán</h2>';
     CATS.forEach(function (c) {
@@ -928,6 +958,7 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
     h += '<div class="panel"><h2>Nguyên liệu cần thống kê</h2>' + state.ings.map(function (g) {
       return '<button type="button" class="mrowi" data-gi="' + g.id + '" style="grid-template-columns:minmax(0,1fr) auto"><span class="mn">' + esc(g.name) + '</span><span class="sm muted">' + esc(g.unit) + (g.pack ? ' · ' + g.size + ' ' + esc(g.unit) + '/' + esc(g.pack) : '') + '</span></button>';
     }).join('') + '<button type="button" class="btn" data-newing>Thêm nguyên liệu</button></div>';
+    h += migPanel();
     h += '<div class="panel"><h2>Dữ liệu</h2><div class="sm muted">Dữ liệu được đồng bộ lên Firebase, máy nào đăng nhập chủ quán đều thấy. Thỉnh thoảng vẫn nên tải một bản sao lưu.</div>' +
       '<div class="row"><button type="button" class="btn ghost" data-bk-copy>Sao chép bản sao lưu</button><button type="button" class="btn ghost" data-bk-dl>Tải file sao lưu</button><button type="button" class="btn ghost" data-csv>Sao chép CSV đơn hàng</button></div>' +
       '<div><label class="lb" for="bkIn">Khôi phục: dán bản sao lưu vào đây</label><textarea id="bkIn" placeholder="Dán nội dung bản sao lưu"></textarea></div>' +
@@ -1062,6 +1093,14 @@ if(typeof module!=='undefined')module.exports={vqrBuild:vqrBuild,vqrCrc:vqrCrc,v
       state.menu.forEach(function (m) { m.rec = m.rec.filter(function (r) { return r.i !== gid; }); });
       saveMenu(); closeSheet(); renderMenu(); toast('Đã xóa nguyên liệu');
     });
+    if (el.hasAttribute('data-migrate')) {
+      var od = oldLocal(); if (!od) return toast('Không còn dữ liệu cũ trên máy này');
+      if (!window.cloud) return toast('Chưa đăng nhập');
+      if (!navigator.onLine) return toast('Cần có mạng để đưa dữ liệu lên');
+      window.cloud.importAll({ orders: od.orders, chi: od.chi, hao: od.hao, days: od.days });
+      try { localStorage.setItem(MIG_KEY, new Date().toLocaleString('vi-VN')); } catch (e) {}
+      renderMenu(); return toast('Đang đưa ' + od.orders.length + ' đơn cũ lên hệ thống…');
+    }
     if (el.hasAttribute('data-bk-copy')) return copyText(JSON.stringify(state), 'Đã sao chép bản sao lưu. Dán vào ghi chú hoặc Zalo để giữ.');
     if (el.hasAttribute('data-bk-dl')) { download('nana-pos-backup-' + dk(new Date()) + '.json', JSON.stringify(state), 'application/json'); return toast('Nếu không thấy file tải về, hãy dùng nút Sao chép'); }
     if (el.hasAttribute('data-csv')) {

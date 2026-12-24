@@ -1,5 +1,5 @@
 /* Nà Ná Na: ưu tiên bản mới từ mạng, mất mạng thì dùng bản đã lưu. Đổi số VERSION để ép làm mới. */
-var VERSION = 'nana-pos-v7';
+var VERSION = 'nana-pos-v8';
 var SDK = 'https://www.gstatic.com/firebasejs/12.19.0/';
 var CORE = ['./', 'index.html', 'sync.js', SDK + 'firebase-app.js', SDK + 'firebase-auth.js', SDK + 'firebase-firestore.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', function (e) {
